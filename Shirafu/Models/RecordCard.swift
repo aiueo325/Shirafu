@@ -8,6 +8,7 @@ final class RecordCard {
     var participantCount: Int
     var memo: String
     var photoData: Data?
+    var photoDataList: [Data]
     var audioData: Data?
     var isSplitEvenly: Bool
     var customShareAmount: Int
@@ -15,6 +16,8 @@ final class RecordCard {
     var settlementDirectionRawValue: String
     var settlementAmount: Int
     var counterpartyName: String
+    var isSettled: Bool
+    var isPaidOff: Bool
 
     var session: DrinkingSession?
 
@@ -24,6 +27,7 @@ final class RecordCard {
         participantCount: Int,
         memo: String = "",
         photoData: Data? = nil,
+        photoDataList: [Data] = [],
         audioData: Data? = nil,
         isSplitEvenly: Bool = true,
         customShareAmount: Int = 0,
@@ -31,6 +35,8 @@ final class RecordCard {
         settlementDirectionRawValue: String = "",
         settlementAmount: Int = 0,
         counterpartyName: String = "",
+        isSettled: Bool = false,
+        isPaidOff: Bool = false,
         session: DrinkingSession? = nil
     ) {
         self.title = title
@@ -38,6 +44,7 @@ final class RecordCard {
         self.participantCount = participantCount
         self.memo = memo
         self.photoData = photoData
+        self.photoDataList = photoDataList
         self.audioData = audioData
         self.isSplitEvenly = isSplitEvenly
         self.customShareAmount = customShareAmount
@@ -45,6 +52,8 @@ final class RecordCard {
         self.settlementDirectionRawValue = settlementDirectionRawValue
         self.settlementAmount = settlementAmount
         self.counterpartyName = counterpartyName
+        self.isSettled = isSettled
+        self.isPaidOff = isPaidOff
         self.session = session
     }
 }

@@ -11,11 +11,7 @@ struct ContentView: View {
     @State private var selectedTab: RootTab = .home
 
     private var unsettledSessions: [DrinkingSession] {
-        sessions.filter { !$0.isSettlementCompleted }
-    }
-
-    private var morningSessions: [DrinkingSession] {
-        unsettledSessions.filter(\.isEnded)
+        sessions.filter { !isSessionFullySettled($0) }
     }
 
     init() {}
@@ -41,8 +37,8 @@ struct ContentView: View {
             )
         case .unsettled:
             UnsettledTabView(
-                sessions: morningSessions,
-                openSession: openMorningDashboard
+                sessions: unsettledSessions,
+                openSession: openFromHome
             )
         }
     }
@@ -103,7 +99,11 @@ struct ContentView: View {
     private func createSession() {
         let newSession = DrinkingSession()
         modelContext.insert(newSession)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            print("ContentView createSession save error:", error.localizedDescription)
+        }
         route = SessionRoute(session: newSession, screen: .nowDrinking)
     }
 
@@ -117,6 +117,16 @@ struct ContentView: View {
 
     private func openMorningDashboard(_ session: DrinkingSession) {
         route = SessionRoute(session: session, screen: .morningDashboard)
+    }
+
+    private func isSessionFullySettled(_ session: DrinkingSession) -> Bool {
+        let cards = session.cards
+
+        if cards.isEmpty {
+            return false
+        }
+
+        return cards.allSatisfy { $0.isMorningReviewed && $0.isSettled }
     }
 }
 

@@ -3,11 +3,14 @@ import SwiftData
 import UIKit
 
 struct MorningDashboardView: View {
+    @Environment(\.modelContext) private var modelContext
     @Bindable var session: DrinkingSession
     let onBack: () -> Void
     let onSelectHome: () -> Void
     let onSelectUnsettled: () -> Void
     let onStartOrganizing: () -> Void
+    @State private var selectedCard: RecordCard?
+    @State private var menuCard: RecordCard?
 
     private var reviewedCards: [RecordCard] {
         session.cards.filter(\.isMorningReviewed)
@@ -17,12 +20,20 @@ struct MorningDashboardView: View {
         session.cards.filter { !$0.isMorningReviewed }
     }
 
+    private var unsettledReviewedCards: [RecordCard] {
+        reviewedCards.filter { !$0.isSettled }
+    }
+
+    private var settledReviewedCards: [RecordCard] {
+        reviewedCards.filter(\.isSettled)
+    }
+
     private var collectCards: [RecordCard] {
-        reviewedCards.filter { $0.settlementDirection == .collect }
+        unsettledReviewedCards.filter { $0.settlementDirection == .collect }
     }
 
     private var payCards: [RecordCard] {
-        reviewedCards.filter { $0.settlementDirection == .pay }
+        unsettledReviewedCards.filter { $0.settlementDirection == .pay }
     }
 
     private var totalCollectAmount: Int {
@@ -69,6 +80,8 @@ struct MorningDashboardView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+
+                            settlementSection(title: "未整理カード", cards: pendingCards, allowsStatusBadge: false, settledSection: false)
                         }
 
                         if reviewedCards.isEmpty {
@@ -89,11 +102,15 @@ struct MorningDashboardView: View {
                             summaryRow
 
                             if !collectCards.isEmpty {
-                                settlementSection(title: "回収リスト", cards: collectCards)
+                                settlementSection(title: "回収リスト", cards: collectCards, allowsStatusBadge: true, settledSection: false)
                             }
 
                             if !payCards.isEmpty {
-                                settlementSection(title: "支払いリスト", cards: payCards)
+                                settlementSection(title: "支払いリスト", cards: payCards, allowsStatusBadge: true, settledSection: false)
+                            }
+
+                            if !settledReviewedCards.isEmpty {
+                                settlementSection(title: "精算済み", cards: settledReviewedCards, allowsStatusBadge: true, settledSection: true)
                             }
                         }
                     }
@@ -106,7 +123,51 @@ struct MorningDashboardView: View {
             SharedBottomBar(onSelectHome: onSelectHome, onSelectUnsettled: onSelectUnsettled, selected: .unsettled)
         }
         .onDisappear {
-            try? session.modelContext?.save()
+            do {
+                try session.modelContext?.save()
+            } catch {
+                print("MorningDashboardView save error:", error.localizedDescription)
+            }
+        }
+        .sheet(item: $selectedCard) { card in
+            RecordCardEditorView(
+                session: card.session ?? session,
+                editingCard: card,
+                onSave: { updatedCard in
+                    recalculateSettlement(for: updatedCard)
+                }
+            )
+        }
+        .confirmationDialog(
+            "カード操作",
+            isPresented: Binding(
+                get: { menuCard != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        menuCard = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let card = menuCard {
+                Button("編集") {
+                    selectedCard = card
+                    menuCard = nil
+                }
+                Button("削除", role: .destructive) {
+                    modelContext.delete(card)
+                    do {
+                        try modelContext.save()
+                    } catch {
+                        print("MorningDashboardView delete save error:", error.localizedDescription)
+                    }
+                    menuCard = nil
+                }
+                Button("キャンセル", role: .cancel) {
+                    menuCard = nil
+                }
+            }
         }
     }
 
@@ -138,15 +199,92 @@ struct MorningDashboardView: View {
         )
     }
 
-    private func settlementSection(title: String, cards: [RecordCard]) -> some View {
+    private func settlementSection(title: String, cards: [RecordCard], allowsStatusBadge: Bool, settledSection: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
                 .font(.system(size: 20, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
 
-            ForEach(cards) { card in
-                ReviewedSettlementCard(card: card)
+            ForEach(cards, id: \.persistentModelID) { card in
+                ReviewedSettlementCard(
+                    card: card,
+                    showsStatusBadge: allowsStatusBadge,
+                    settledSection: settledSection,
+                    onSettle: {
+                        card.isSettled = true
+                        do {
+                            try modelContext.save()
+                        } catch {
+                            print("MorningDashboardView settle button save error:", error.localizedDescription)
+                        }
+                    },
+                    onTap: { selectedCard = card },
+                    onMenuTap: { menuCard = card }
+                )
+                .buttonStyle(.plain)
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    if !settledSection && allowsStatusBadge {
+                        Button {
+                            card.isSettled = true
+                            do {
+                                try modelContext.save()
+                            } catch {
+                                print("MorningDashboardView settled leading save error:", error.localizedDescription)
+                            }
+                        } label: {
+                            Label("精算済み", systemImage: "checkmark.circle.fill")
+                        }
+                        .tint(.green)
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if settledSection {
+                        Button {
+                            card.isSettled = false
+                            do {
+                                try modelContext.save()
+                            } catch {
+                                print("MorningDashboardView unsettled save error:", error.localizedDescription)
+                            }
+                        } label: {
+                            Label("未精算へ戻す", systemImage: "arrow.uturn.left.circle")
+                        }
+                        .tint(.orange)
+                    } else if allowsStatusBadge {
+                        Button {
+                            card.isSettled = true
+                            do {
+                                try modelContext.save()
+                            } catch {
+                                print("MorningDashboardView settled save error:", error.localizedDescription)
+                            }
+                        } label: {
+                            Label("精算済み", systemImage: "checkmark.circle.fill")
+                        }
+                        .tint(.yellow)
+                    }
+                }
             }
+        }
+    }
+
+    private func recalculateSettlement(for card: RecordCard) {
+        let amount = max(card.amount, 0)
+        let ownShare: Int
+
+        if card.isSplitEvenly {
+            ownShare = max(amount / max(card.participantCount, 1), 0)
+        } else {
+            ownShare = min(max(card.customShareAmount, 0), amount)
+        }
+
+        let direction = card.settlementDirection
+        card.settlementAmount = direction == .collect ? max(amount - ownShare, 0) : ownShare
+        card.counterpartyName = card.memo.isEmpty ? card.title : card.memo
+        do {
+            try card.modelContext?.save()
+        } catch {
+            print("MorningDashboardView recalculate save error:", error.localizedDescription)
         }
     }
 }
@@ -221,7 +359,11 @@ struct MorningOrganizeView: View {
             loadCurrentCard()
         }
         .onDisappear {
-            try? modelContext.save()
+            do {
+                try modelContext.save()
+            } catch {
+                print("MorningOrganizeView save error:", error.localizedDescription)
+            }
         }
     }
 
@@ -495,7 +637,11 @@ struct MorningOrganizeView: View {
         card.settlementAmount = direction == .collect ? max(amount - ownShare, 0) : ownShare
         card.counterpartyName = extractedCounterpartyName(from: normalizedMemo, fallback: normalizedTitle)
 
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            print("MorningOrganizeView finalize save error:", error.localizedDescription)
+        }
 
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             dragOffset = .zero
@@ -526,38 +672,73 @@ struct MorningOrganizeView: View {
 
 private struct ReviewedSettlementCard: View {
     let card: RecordCard
+    let showsStatusBadge: Bool
+    let settledSection: Bool
+    let onSettle: () -> Void
+    let onTap: () -> Void
+    let onMenuTap: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(card.settlementDirection == .pay ? "支払い" : "回収")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
-                    .background(card.settlementDirection == .pay ? Color.red : Color.green, in: Capsule())
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    if settledSection {
+                        Text("精算済み")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .background(Color.gray, in: Capsule())
+                    } else if showsStatusBadge {
+                        Text(card.settlementDirection == .pay ? "支払い" : "回収")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .background(card.settlementDirection == .pay ? Color.red : Color.green, in: Capsule())
+                    } else {
+                        Text("未整理")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .background(Color.gray.opacity(0.8), in: Capsule())
+                    }
 
-                Spacer()
+                    Spacer()
 
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 28))
+                    Button(action: onMenuTap) {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(.plain)
+
+                    if showsStatusBadge && !settledSection {
+                        Button(action: onSettle) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 30))
+                                .foregroundStyle(.yellow)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text(yenDisplay(showsStatusBadge ? card.settlementAmount : card.amount))
+                    .font(.system(size: 54, weight: .light, design: .rounded))
                     .foregroundStyle(.black)
+
+                Text(card.counterpartyName.isEmpty ? "Add a note...（メモの部分）" : card.counterpartyName)
+                    .font(.system(size: 16, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.black.opacity(0.24))
             }
-
-            Text(yenDisplay(card.settlementAmount))
-                .font(.system(size: 54, weight: .light, design: .rounded))
-                .foregroundStyle(.black)
-
-            Text(card.counterpartyName.isEmpty ? "Add a note...（メモの部分）" : card.counterpartyName)
-                .font(.system(size: 16, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.black.opacity(0.24))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color.white.opacity(0.7))
+            )
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.white.opacity(0.7))
-        )
     }
 }
 

@@ -11,6 +11,7 @@ struct SessionDetailView: View {
     let onSelectUnsettled: (() -> Void)?
     @State private var isShowingAddCardSheet = false
     @State private var selectedCard: RecordCard?
+    @State private var endSlideOffset: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -34,13 +35,17 @@ struct SessionDetailView: View {
             bottomBar
         }
         .sheet(isPresented: $isShowingAddCardSheet) {
-            AddRecordCardView(session: session)
+            RecordCardEditorView(session: session)
         }
         .sheet(item: $selectedCard) { card in
-            AddRecordCardView(session: session, editingCard: card)
+            RecordCardEditorView(session: session, editingCard: card)
         }
         .onDisappear {
-            try? modelContext.save()
+            do {
+                try modelContext.save()
+            } catch {
+                print("SessionDetailView save error:", error.localizedDescription)
+            }
         }
     }
 
@@ -170,18 +175,68 @@ struct SessionDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var endSessionHint: some View {
-        Button {
-            session.isEnded = true
-            try? modelContext.save()
-        } label: {
-            Text(session.isEnded ? "夜の記録は終了しています" : "スライドして飲み会を終了する")
+        if session.isEnded {
+            Text("夜の記録は終了しています")
                 .font(.system(size: 16, weight: .medium, design: .rounded))
                 .foregroundStyle(.white.opacity(0.92))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
+        } else {
+            GeometryReader { geometry in
+                let trackHeight: CGFloat = 58
+                let knobSize: CGFloat = 50
+                let maxOffset = max(geometry.size.width - knobSize - 8, 1)
+
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white.opacity(0.14))
+                        .frame(height: trackHeight)
+
+                    Text("スライドして飲み会を終了する")
+                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 24)
+
+                    Circle()
+                        .fill(Color.yellow)
+                        .frame(width: knobSize, height: knobSize)
+                        .overlay {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.8))
+                        }
+                        .padding(4)
+                        .offset(x: endSlideOffset)
+                        .gesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    endSlideOffset = min(max(value.translation.width, 0), maxOffset)
+                                }
+                                .onEnded { _ in
+                                    if endSlideOffset > maxOffset * 0.85 {
+                                        withAnimation(.easeOut(duration: 0.15)) {
+                                            endSlideOffset = maxOffset
+                                        }
+                                        session.isEnded = true
+                                        do {
+                                            try modelContext.save()
+                                        } catch {
+                                            print("SessionDetailView endSession save error:", error.localizedDescription)
+                                        }
+                                    } else {
+                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                            endSlideOffset = 0
+                                        }
+                                    }
+                                }
+                        )
+                }
+            }
+            .frame(height: 58)
         }
-        .buttonStyle(.plain)
     }
 
     private var bottomBar: some View {
@@ -303,28 +358,47 @@ private func progressValue(for card: RecordCard) -> CGFloat {
     return min(score, 1.0)
 }
 
-private struct AddRecordCardView: View {
+struct RecordCardEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
     let session: DrinkingSession
     let editingCard: RecordCard?
+    let onSave: ((RecordCard) -> Void)?
 
     @State private var title = ""
     @State private var amountText = ""
     @State private var participantCount = 2
+    @State private var isManualInputMode = false
+    @State private var customShareText = ""
     @State private var memo = ""
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var photoData: Data?
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var photoDataList: [Data] = []
+    @State private var currentPhotoIndex = 0
+    @State private var isShowingCamera = false
 
-    init(session: DrinkingSession, editingCard: RecordCard? = nil) {
+    init(session: DrinkingSession, editingCard: RecordCard? = nil, onSave: ((RecordCard) -> Void)? = nil) {
         self.session = session
         self.editingCard = editingCard
+        self.onSave = onSave
         _title = State(initialValue: editingCard?.title ?? "")
         _amountText = State(initialValue: editingCard.map { $0.amount == 0 ? "" : "\($0.amount)" } ?? "")
         _participantCount = State(initialValue: max(editingCard?.participantCount ?? 2, 1))
+        _isManualInputMode = State(initialValue: editingCard.map { !$0.isSplitEvenly } ?? false)
+        _customShareText = State(initialValue: editingCard.map { $0.customShareAmount == 0 ? "" : "\($0.customShareAmount)" } ?? "")
         _memo = State(initialValue: editingCard?.memo ?? "")
-        _photoData = State(initialValue: editingCard?.photoData)
+        _photoDataList = State(initialValue: {
+            if let editingCard {
+                if !editingCard.photoDataList.isEmpty {
+                    return editingCard.photoDataList
+                }
+                if let photo = editingCard.photoData {
+                    return [photo]
+                }
+            }
+            return []
+        }())
+        _currentPhotoIndex = State(initialValue: 0)
     }
 
     var body: some View {
@@ -411,6 +485,13 @@ private struct AddRecordCardView: View {
                                     .font(.system(size: 18, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
 
+                                Toggle(isOn: $isManualInputMode) {
+                                    Text("手入力モード")
+                                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
+                                .tint(.yellow)
+
                                 HStack {
                                     Text("人数")
                                         .font(.system(size: 20, weight: .medium, design: .rounded))
@@ -429,8 +510,26 @@ private struct AddRecordCardView: View {
                                         .foregroundStyle(.white)
                                         .frame(minWidth: 32)
 
-                                    participantStepperButton(systemName: "plus.circle") {
-                                        participantCount += 1
+                                        participantStepperButton(systemName: "plus.circle") {
+                                            participantCount += 1
+                                        }
+                                }
+
+                                if isManualInputMode {
+                                    HStack(spacing: 10) {
+                                        Text("自分の金額")
+                                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                                            .foregroundStyle(.white)
+
+                                        Spacer()
+
+                                        textInput("0", text: $customShareText)
+                                            .keyboardType(.numberPad)
+                                            .frame(width: 140)
+
+                                        Text("円")
+                                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                                            .foregroundStyle(.white)
                                     }
                                 }
                             }
@@ -442,16 +541,33 @@ private struct AddRecordCardView: View {
                 }
             }
         }
-        .task(id: selectedPhotoItem) {
-            await loadSelectedPhoto()
+        .onChange(of: selectedPhotoItems) { _, _ in
+            Task {
+                await loadSelectedPhotos()
+            }
+        }
+        .sheet(isPresented: $isShowingCamera) {
+            CameraPicker { image in
+                guard let image,
+                      let data = image.jpegData(compressionQuality: 0.9) else {
+                    return
+                }
+                photoDataList.append(data)
+                currentPhotoIndex = max(photoDataList.count - 1, 0)
+            }
+            .ignoresSafeArea()
         }
         .onDisappear {
-            try? modelContext.save()
+            do {
+                try modelContext.save()
+            } catch {
+                print("RecordCardEditorView save error:", error.localizedDescription)
+            }
         }
     }
 
     private var canSave: Bool {
-        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        true
     }
 
     private func fieldRow<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -479,24 +595,41 @@ private struct AddRecordCardView: View {
 
     private var mediaSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .bottom, spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 0, style: .continuous)
-                        .fill(Color(red: 0.67, green: 0.70, blue: 0.76))
-                        .frame(height: 298)
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(red: 0.67, green: 0.70, blue: 0.76))
+                    .aspectRatio(1, contentMode: .fit)
 
-                    if let image = selectedImage {
+                if let image = selectedImage {
+                    GeometryReader { proxy in
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
-                            .frame(maxWidth: .infinity, minHeight: 298, maxHeight: 298)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
                             .clipped()
                     }
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
 
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                HStack(spacing: 14) {
+                    PhotosPicker(selection: $selectedPhotoItems, maxSelectionCount: 10, matching: .images) {
                         ZStack {
                             Circle()
                                 .fill(Color.red)
+                                .frame(width: 56, height: 56)
+
+                            Image(systemName: "photo")
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+
+                    Button {
+                        isShowingCamera = true
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(Color.black.opacity(0.75))
                                 .frame(width: 56, height: 56)
 
                             Image(systemName: "camera")
@@ -504,26 +637,32 @@ private struct AddRecordCardView: View {
                                 .foregroundStyle(.white)
                         }
                     }
+                    .buttonStyle(.plain)
                 }
-
-                Button {} label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 30, weight: .light))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
+            }
+            .overlay(alignment: .leading) {
+                arrowButton(systemName: "chevron.left", enabled: canMovePrevious, action: showPreviousPhoto)
+                    .padding(.leading, 6)
+            }
+            .overlay(alignment: .trailing) {
+                arrowButton(systemName: "chevron.right", enabled: canMoveNext, action: showNextPhoto)
+                    .padding(.trailing, 6)
             }
 
             HStack {
                 Button {
-                    photoData = nil
-                    selectedPhotoItem = nil
+                    photoDataList = []
+                    selectedPhotoItems = []
                 } label: {
                     Image(systemName: "trash.circle")
                         .font(.system(size: 34))
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.plain)
+
+                Text("\(photoDataList.count)枚")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.85))
 
                 Spacer()
 
@@ -534,7 +673,46 @@ private struct AddRecordCardView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            if !selectedImages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(selectedImages.enumerated()), id: \.offset) { index, image in
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 72, height: 72)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(alignment: .topTrailing) {
+                                    Button {
+                                        removePhoto(at: index)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.white, .black.opacity(0.7))
+                                    }
+                                    .offset(x: 6, y: -6)
+                                }
+                                .onTapGesture {
+                                    currentPhotoIndex = index
+                                }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
         }
+    }
+
+    private func arrowButton(systemName: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(enabled ? .white : .white.opacity(0.3))
+                .frame(width: 44, height: 180)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 
     private func participantStepperButton(systemName: String, action: @escaping () -> Void) -> some View {
@@ -547,33 +725,92 @@ private struct AddRecordCardView: View {
     }
 
     private var selectedImage: UIImage? {
-        photoData.flatMap(UIImage.init(data:))
+        guard photoDataList.indices.contains(currentPhotoIndex) else {
+            return photoDataList.first.flatMap(UIImage.init(data:))
+        }
+        return UIImage(data: photoDataList[currentPhotoIndex])
     }
 
-    private func loadSelectedPhoto() async {
-        guard let selectedPhotoItem else {
+    private var selectedImages: [UIImage] {
+        photoDataList.compactMap(UIImage.init(data:))
+    }
+
+    private func loadSelectedPhotos() async {
+        guard !selectedPhotoItems.isEmpty else {
             return
         }
 
-        if let data = try? await selectedPhotoItem.loadTransferable(type: Data.self) {
-            await MainActor.run {
-                photoData = data
+        var loaded: [Data] = []
+
+        for item in selectedPhotoItems {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                loaded.append(data)
             }
         }
+
+        guard !loaded.isEmpty else {
+            return
+        }
+
+        let previousIndex = currentPhotoIndex
+        await MainActor.run {
+            photoDataList = loaded
+            currentPhotoIndex = min(max(previousIndex, 0), max(photoDataList.count - 1, 0))
+        }
+    }
+
+    private func removePhoto(at index: Int) {
+        guard photoDataList.indices.contains(index) else {
+            return
+        }
+
+        photoDataList.remove(at: index)
+        if photoDataList.isEmpty {
+            currentPhotoIndex = 0
+        } else {
+            currentPhotoIndex = min(currentPhotoIndex, photoDataList.count - 1)
+        }
+    }
+
+    private var canMovePrevious: Bool {
+        currentPhotoIndex > 0
+    }
+
+    private var canMoveNext: Bool {
+        currentPhotoIndex < photoDataList.count - 1
+    }
+
+    private func showPreviousPhoto() {
+        guard canMovePrevious else { return }
+        currentPhotoIndex -= 1
+    }
+
+    private func showNextPhoto() {
+        guard canMoveNext else { return }
+        currentPhotoIndex += 1
     }
 
     private func saveCard() {
         let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
-        let amount = Int(amountText) ?? 0
+        let amount = max(Int(amountText) ?? 0, 0)
+        let ownShare = isManualInputMode ? min(max(Int(customShareText) ?? 0, 0), amount) : max(amount / max(participantCount, 1), 0)
 
         if let editingCard {
             editingCard.title = normalizedTitle
             editingCard.amount = amount
             editingCard.participantCount = participantCount
+            editingCard.isSplitEvenly = !isManualInputMode
+            editingCard.customShareAmount = isManualInputMode ? ownShare : 0
             editingCard.memo = normalizedMemo
-            editingCard.photoData = photoData
-            try? modelContext.save()
+            editingCard.photoDataList = photoDataList
+            editingCard.photoData = photoDataList.first
+            onSave?(editingCard)
+            do {
+                try modelContext.save()
+            } catch {
+                print("RecordCardEditorView update save error:", error.localizedDescription)
+            }
             dismiss()
             return
         }
@@ -583,12 +820,61 @@ private struct AddRecordCardView: View {
             amount: amount,
             participantCount: participantCount,
             memo: normalizedMemo,
-            photoData: photoData
+            photoData: photoDataList.first,
+            photoDataList: photoDataList,
+            isSplitEvenly: !isManualInputMode,
+            customShareAmount: isManualInputMode ? ownShare : 0
         )
 
         modelContext.insert(card)
         session.cards.append(card)
-        try? modelContext.save()
+        onSave?(card)
+        do {
+            try modelContext.save()
+        } catch {
+            print("RecordCardEditorView insert save error:", error.localizedDescription)
+        }
         dismiss()
+    }
+}
+
+private struct CameraPicker: UIViewControllerRepresentable {
+    let onCapture: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.delegate = context.coordinator
+        let useCamera = UIImagePickerController.isSourceTypeAvailable(.camera)
+        picker.sourceType = useCamera ? .camera : .photoLibrary
+        if useCamera {
+            picker.cameraCaptureMode = .photo
+        }
+        picker.allowsEditing = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture)
+    }
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        private let onCapture: (UIImage?) -> Void
+
+        init(onCapture: @escaping (UIImage?) -> Void) {
+            self.onCapture = onCapture
+        }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            onCapture(image)
+            picker.dismiss(animated: true)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCapture(nil)
+            picker.dismiss(animated: true)
+        }
     }
 }
