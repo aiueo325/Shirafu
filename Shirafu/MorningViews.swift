@@ -59,7 +59,7 @@ struct MorningDashboardView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 8) {
                                         Text("整理しよう！")
-                                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                                            .font(.system(size: 26, weight: .bold))
                                             .foregroundStyle(.black)
 
                                         Text("未整理 \(pendingCards.count)件")
@@ -181,14 +181,14 @@ struct MorningDashboardView: View {
     private func totalCard(title: String, amount: Int, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
                 .background(color, in: Capsule())
 
             Text(yenDisplay(amount))
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(.black)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -202,7 +202,7 @@ struct MorningDashboardView: View {
     private func settlementSection(title: String, cards: [RecordCard], allowsStatusBadge: Bool, settledSection: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.white)
 
             ForEach(cards, id: \.persistentModelID) { card in
@@ -390,22 +390,22 @@ struct MorningOrganizeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if isEditing {
                         TextField("タイトル", text: $title)
-                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(.black.opacity(0.4))
 
                         TextField("0", text: $amountText)
                             .keyboardType(.numberPad)
-                            .font(.system(size: 54, weight: .light, design: .rounded))
+                            .font(.system(size: 54, weight: .light))
                             .foregroundStyle(.black)
                             .minimumScaleFactor(0.65)
                             .lineLimit(1)
                     } else {
                         Text(card.title.isEmpty ? "タイトル" : card.title)
-                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(.black.opacity(0.4))
 
                         Text(yenDisplay(card.amount))
-                            .font(.system(size: 54, weight: .light, design: .rounded))
+                            .font(.system(size: 54, weight: .light))
                             .foregroundStyle(.black)
                             .minimumScaleFactor(0.65)
                             .lineLimit(1)
@@ -465,7 +465,7 @@ struct MorningOrganizeView: View {
                 editorSection
             } else {
                 Text(card.memo.isEmpty ? "Add a note...（メモの部分）" : card.memo)
-                    .font(.system(size: 16, weight: .medium, design: .rounded))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Color.black.opacity(0.26))
             }
         }
@@ -479,12 +479,12 @@ struct MorningOrganizeView: View {
     private var editorSection: some View {
         VStack(alignment: .leading, spacing: 18) {
             TextField("Add a note...（メモの部分）", text: $memo)
-                .font(.system(size: 16, weight: .medium, design: .rounded))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.black.opacity(0.3))
 
             HStack {
                 Text("人数")
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.black.opacity(0.7))
 
                 Spacer()
@@ -496,7 +496,7 @@ struct MorningOrganizeView: View {
                 }
 
                 Text("\(participantCount)")
-                    .font(.system(size: 24, weight: .medium, design: .rounded))
+                    .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.black)
                     .frame(minWidth: 30)
 
@@ -507,7 +507,7 @@ struct MorningOrganizeView: View {
 
             Toggle(isOn: $isManualInputMode) {
                 Text("手入力モード")
-                    .font(.system(size: 18, weight: .medium, design: .rounded))
+                    .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(.black.opacity(0.7))
             }
             .tint(.yellow)
@@ -515,12 +515,12 @@ struct MorningOrganizeView: View {
             if isManualInputMode {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("傾斜/個別入力")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.black.opacity(0.55))
 
                     HStack {
                         Text("自分の金額")
-                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(.black.opacity(0.7))
 
                         Spacer()
@@ -529,7 +529,7 @@ struct MorningOrganizeView: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 120)
-                            .font(.system(size: 24, weight: .medium, design: .rounded))
+                            .font(.system(size: 24, weight: .medium))
                             .foregroundStyle(.black)
 
                         Text("円")
@@ -537,12 +537,12 @@ struct MorningOrganizeView: View {
                     }
 
                     Text("右スワイプなら「合計 - 自分の金額」を回収、左スワイプなら「自分の金額」を支払いとして登録します。")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.black.opacity(0.45))
                 }
             } else {
                 Text("OFF のときは合計金額を人数で均等に割って、自分の分を自動計算します。")
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.black.opacity(0.45))
             }
         }
@@ -568,7 +568,7 @@ struct MorningOrganizeView: View {
     private func actionPill(title: String, isRight: Bool) -> some View {
         VStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .font(.system(size: 16, weight: .bold))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(isRight ? .green.opacity(0.95) : .red.opacity(0.95))
         }
@@ -581,7 +581,7 @@ struct MorningOrganizeView: View {
             .overlay {
                 VStack(spacing: 12) {
                     Text("整理完了")
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .font(.system(size: 28, weight: .bold))
                     Text("すべてのカードを処理しました")
                         .foregroundStyle(Color.black.opacity(0.5))
                 }
@@ -684,21 +684,21 @@ private struct ReviewedSettlementCard: View {
                 HStack {
                     if settledSection {
                         Text("精算済み")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
                             .background(Color.gray, in: Capsule())
                     } else if showsStatusBadge {
                         Text(card.settlementDirection == .pay ? "支払い" : "回収")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
                             .background(card.settlementDirection == .pay ? Color.red : Color.green, in: Capsule())
                     } else {
                         Text("未整理")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
@@ -725,11 +725,11 @@ private struct ReviewedSettlementCard: View {
                 }
 
                 Text(yenDisplay(showsStatusBadge ? card.settlementAmount : card.amount))
-                    .font(.system(size: 54, weight: .light, design: .rounded))
+                    .font(.system(size: 54, weight: .light))
                     .foregroundStyle(.black)
 
                 Text(card.counterpartyName.isEmpty ? "Add a note...（メモの部分）" : card.counterpartyName)
-                    .font(.system(size: 16, weight: .medium, design: .rounded))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Color.black.opacity(0.24))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -759,7 +759,7 @@ private struct SharedBottomBar: View {
         .padding(.bottom, 24)
         .background(
             Rectangle()
-                .fill(Color(red: 0.93, green: 0.73, blue: 0.53).opacity(0.85))
+                .fill(morningCurrentPalette().tabBar.opacity(0.88))
                 .overlay(alignment: .top) {
                     Divider()
                         .overlay(Color.black.opacity(0.08))
@@ -773,7 +773,7 @@ private struct SharedBottomBar: View {
                 Image(systemName: systemName)
                     .font(.system(size: 24, weight: .medium))
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(selected ? Color.blue.opacity(0.45) : .white)
         }
@@ -810,7 +810,7 @@ private func header(title: String, onBack: @escaping () -> Void) -> some View {
         Spacer()
 
         Text(title)
-            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .font(.system(size: 20, weight: .bold))
             .foregroundStyle(.white)
 
         Spacer()
@@ -834,12 +834,86 @@ private func circleIconButton(systemName: String, action: @escaping () -> Void) 
     .buttonStyle(.plain)
 }
 
-private var morningBackground: LinearGradient {
-    LinearGradient(
-        colors: [Color(red: 0.69, green: 0.78, blue: 0.98), Color(red: 0.93, green: 0.73, blue: 0.53)],
-        startPoint: .top,
-        endPoint: .bottom
+private var morningBackground: MorningDynamicBackground {
+    MorningDynamicBackground()
+}
+
+private struct MorningTimePalette {
+    let top: Color
+    let bottom: Color
+    let glowA: Color
+    let glowB: Color
+    let tabBar: Color
+}
+
+private func morningCurrentPalette(date: Date = .now) -> MorningTimePalette {
+    let hour = Calendar.current.component(.hour, from: date)
+
+    if hour >= 5 && hour < 7 {
+        return MorningTimePalette(
+            top: Color(red: 0.54, green: 0.68, blue: 0.95),
+            bottom: Color(red: 0.95, green: 0.73, blue: 0.52),
+            glowA: Color(red: 1.00, green: 0.84, blue: 0.67).opacity(0.42),
+            glowB: Color(red: 0.67, green: 0.82, blue: 1.00).opacity(0.38),
+            tabBar: Color(red: 0.86, green: 0.65, blue: 0.50)
+        )
+    }
+
+    if hour >= 7 && hour < 18 {
+        return MorningTimePalette(
+            top: Color(red: 0.63, green: 0.82, blue: 1.00),
+            bottom: Color(red: 0.72, green: 0.90, blue: 1.00),
+            glowA: Color.white.opacity(0.30),
+            glowB: Color(red: 0.60, green: 0.86, blue: 1.00).opacity(0.30),
+            tabBar: Color(red: 0.45, green: 0.66, blue: 0.86)
+        )
+    }
+
+    return MorningTimePalette(
+        top: Color(red: 0.08, green: 0.16, blue: 0.32),
+        bottom: Color(red: 0.03, green: 0.09, blue: 0.20),
+        glowA: Color(red: 0.27, green: 0.45, blue: 0.72).opacity(0.28),
+        glowB: Color(red: 0.50, green: 0.28, blue: 0.62).opacity(0.20),
+        tabBar: Color(red: 0.10, green: 0.18, blue: 0.35)
     )
+}
+
+private struct MorningDynamicBackground: View {
+    var body: some View {
+        if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
+            let palette = morningCurrentPalette()
+            LinearGradient(colors: [palette.top, palette.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            TimelineView(.animation) { context in
+                let palette = morningCurrentPalette(date: context.date)
+                let t = context.date.timeIntervalSinceReferenceDate
+
+                ZStack {
+                    LinearGradient(
+                        colors: [palette.top, palette.bottom],
+                        startPoint: UnitPoint(x: 0.12 + 0.10 * sin(t / 20), y: 0.0),
+                        endPoint: UnitPoint(x: 0.88 + 0.10 * cos(t / 22), y: 1.0)
+                    )
+
+                    RadialGradient(
+                        colors: [palette.glowA, .clear],
+                        center: UnitPoint(x: 0.20 + 0.20 * sin(t / 14), y: 0.16 + 0.06 * cos(t / 13)),
+                        startRadius: 30,
+                        endRadius: 360
+                    )
+                    .blendMode(.screen)
+
+                    RadialGradient(
+                        colors: [palette.glowB, .clear],
+                        center: UnitPoint(x: 0.82 + 0.14 * cos(t / 17), y: 0.68 + 0.08 * sin(t / 11)),
+                        startRadius: 24,
+                        endRadius: 420
+                    )
+                    .blendMode(.screen)
+                }
+            }
+        }
+    }
 }
 
 private func sessionDateText(_ session: DrinkingSession) -> String {

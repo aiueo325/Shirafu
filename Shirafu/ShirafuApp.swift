@@ -10,10 +10,25 @@ import SwiftData
 
 @main
 struct ShirafuApp: App {
+    private let container: ModelContainer
+
+    init() {
+        let useInMemory = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        do {
+            container = try ModelContainer(
+                for: DrinkingSession.self,
+                RecordCard.self,
+                configurations: ModelConfiguration(isStoredInMemoryOnly: useInMemory)
+            )
+        } catch {
+            fatalError("ModelContainer init failed: \(error)")
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [DrinkingSession.self, RecordCard.self])
+        .modelContainer(container)
     }
 }

@@ -155,7 +155,7 @@ private struct HomeTabView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                homeBackgroundGradient
+                DynamicTimeBackground()
                     .ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
@@ -179,14 +179,14 @@ private struct HomeTabView: View {
                 RoundedRectangle(cornerRadius: 32, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.85), Color.yellow],
+                            colors: [Color(red: 1.00, green: 0.96, blue: 0.84), Color(red: 1.00, green: 0.80, blue: 0.02)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
                     .frame(height: 250)
 
-                decorativeDots
+                BeerFoamOverlay()
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(homeGreetingText)
@@ -201,17 +201,6 @@ private struct HomeTabView: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    private var decorativeDots: some View {
-        GeometryReader { geometry in
-            ForEach(0..<9, id: \.self) { index in
-                Circle()
-                    .fill(Color.white.opacity(index.isMultiple(of: 2) ? 0.8 : 0.55))
-                    .frame(width: homeDotSize(for: index), height: homeDotSize(for: index))
-                    .position(homeDotPosition(for: index, in: geometry.size))
-            }
-        }
     }
 
     private var unsettledSection: some View {
@@ -243,7 +232,7 @@ private struct UnsettledTabView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(red: 0.09, green: 0.16, blue: 0.31)
+                DynamicTimeBackground()
                     .ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
@@ -276,7 +265,7 @@ private struct UnsettledTabView: View {
     private var topSummary: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("朝の整理待ち")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
 
             Text("\(sessions.count)件のセッションを整理できます")
@@ -325,7 +314,7 @@ private struct MorningListCard: View {
                         }
                     } else {
                         Text(previewTitles)
-                            .font(.system(size: 16, weight: .medium, design: .rounded))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Color.black.opacity(0.25))
                             .lineLimit(1)
                     }
@@ -375,7 +364,7 @@ private struct RootTabBar: View {
         .padding(.bottom, 24)
         .background(
             Rectangle()
-                .fill(Color(red: 0.10, green: 0.18, blue: 0.35).opacity(0.98))
+                .fill(currentTimePalette().tabBar.opacity(0.92))
                 .overlay(alignment: .top) {
                     Divider()
                         .overlay(Color.white.opacity(0.12))
@@ -393,7 +382,7 @@ private struct RootTabBar: View {
                     .font(.system(size: 24, weight: .medium))
 
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(selectedTab == tab ? .yellow : Color.white.opacity(0.8))
             .frame(minWidth: 64)
@@ -475,37 +464,6 @@ private struct SessionEmptyStateCard: View {
     }
 }
 
-private var homeBackgroundGradient: LinearGradient {
-    let hour = Calendar.current.component(.hour, from: .now)
-
-    switch hour {
-    case 5..<11:
-        return LinearGradient(
-            colors: [Color(red: 0.10, green: 0.22, blue: 0.43), Color(red: 0.18, green: 0.38, blue: 0.62)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    case 11..<17:
-        return LinearGradient(
-            colors: [Color(red: 0.11, green: 0.23, blue: 0.44), Color(red: 0.28, green: 0.52, blue: 0.70)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    case 17..<21:
-        return LinearGradient(
-            colors: [Color(red: 0.12, green: 0.18, blue: 0.35), Color(red: 0.32, green: 0.24, blue: 0.46)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    default:
-        return LinearGradient(
-            colors: [Color(red: 0.08, green: 0.16, blue: 0.32), Color(red: 0.03, green: 0.09, blue: 0.20)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-}
-
 private var homeGreetingText: String {
     let hour = Calendar.current.component(.hour, from: .now)
 
@@ -545,24 +503,156 @@ private func sessionStatusText(_ session: DrinkingSession) -> String {
     return "夜の記録中"
 }
 
-private func homeDotSize(for index: Int) -> CGFloat {
-    [10, 6, 5, 8, 5, 7, 6, 10, 5][index]
+enum TimeThemePhase {
+    case night
+    case dawn
+    case day
 }
 
-private func homeDotPosition(for index: Int, in size: CGSize) -> CGPoint {
-    let positions: [CGPoint] = [
-        CGPoint(x: size.width * 0.16, y: size.height * 0.18),
-        CGPoint(x: size.width * 0.24, y: size.height * 0.22),
-        CGPoint(x: size.width * 0.42, y: size.height * 0.10),
-        CGPoint(x: size.width * 0.45, y: size.height * 0.34),
-        CGPoint(x: size.width * 0.54, y: size.height * 0.40),
-        CGPoint(x: size.width * 0.74, y: size.height * 0.34),
-        CGPoint(x: size.width * 0.22, y: size.height * 0.48),
-        CGPoint(x: size.width * 0.60, y: size.height * 0.58),
-        CGPoint(x: size.width * 0.86, y: size.height * 0.12)
-    ]
+struct TimeThemePalette {
+    let phase: TimeThemePhase
+    let top: Color
+    let bottom: Color
+    let glowA: Color
+    let glowB: Color
+    let chrome: Color
+    let tabBar: Color
+}
 
-    return positions[index]
+func currentTimePalette(date: Date = .now) -> TimeThemePalette {
+    let hour = Calendar.current.component(.hour, from: date)
+
+    if hour >= 5 && hour < 7 {
+        return TimeThemePalette(
+            phase: .dawn,
+            top: Color(red: 0.54, green: 0.68, blue: 0.95),
+            bottom: Color(red: 0.95, green: 0.73, blue: 0.52),
+            glowA: Color(red: 1.00, green: 0.84, blue: 0.67).opacity(0.42),
+            glowB: Color(red: 0.67, green: 0.82, blue: 1.00).opacity(0.38),
+            chrome: Color(red: 0.30, green: 0.40, blue: 0.62),
+            tabBar: Color(red: 0.86, green: 0.65, blue: 0.50)
+        )
+    }
+
+    if hour >= 7 && hour < 18 {
+        return TimeThemePalette(
+            phase: .day,
+            top: Color(red: 0.63, green: 0.82, blue: 1.00),
+            bottom: Color(red: 0.72, green: 0.90, blue: 1.00),
+            glowA: Color.white.opacity(0.30),
+            glowB: Color(red: 0.60, green: 0.86, blue: 1.00).opacity(0.30),
+            chrome: Color(red: 0.34, green: 0.54, blue: 0.78),
+            tabBar: Color(red: 0.45, green: 0.66, blue: 0.86)
+        )
+    }
+
+    return TimeThemePalette(
+        phase: .night,
+        top: Color(red: 0.08, green: 0.16, blue: 0.32),
+        bottom: Color(red: 0.03, green: 0.09, blue: 0.20),
+        glowA: Color(red: 0.27, green: 0.45, blue: 0.72).opacity(0.28),
+        glowB: Color(red: 0.50, green: 0.28, blue: 0.62).opacity(0.20),
+        chrome: Color(red: 0.10, green: 0.18, blue: 0.35),
+        tabBar: Color(red: 0.10, green: 0.18, blue: 0.35)
+    )
+}
+
+struct DynamicTimeBackground: View {
+    var body: some View {
+        if isRunningInXcodePreview {
+            let palette = currentTimePalette()
+            LinearGradient(
+                colors: [palette.top, palette.bottom],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            TimelineView(.animation) { context in
+                let palette = currentTimePalette(date: context.date)
+                let t = context.date.timeIntervalSinceReferenceDate
+
+                ZStack {
+                    LinearGradient(
+                        colors: [palette.top, palette.bottom],
+                        startPoint: UnitPoint(x: 0.12 + 0.10 * sin(t / 20), y: 0.0),
+                        endPoint: UnitPoint(x: 0.88 + 0.10 * cos(t / 22), y: 1.0)
+                    )
+
+                    RadialGradient(
+                        colors: [palette.glowA, .clear],
+                        center: UnitPoint(x: 0.20 + 0.20 * sin(t / 14), y: 0.16 + 0.06 * cos(t / 13)),
+                        startRadius: 30,
+                        endRadius: 360
+                    )
+                    .blendMode(.screen)
+
+                    RadialGradient(
+                        colors: [palette.glowB, .clear],
+                        center: UnitPoint(x: 0.82 + 0.14 * cos(t / 17), y: 0.68 + 0.08 * sin(t / 11)),
+                        startRadius: 24,
+                        endRadius: 420
+                    )
+                    .blendMode(.screen)
+                }
+            }
+        }
+    }
+}
+
+private struct BeerFoamOverlay: View {
+    private let xPositions: [CGFloat] = [0.13, 0.24, 0.36, 0.49, 0.62, 0.76, 0.18, 0.31, 0.43, 0.57, 0.69, 0.82]
+    private let bubbleSizes: [CGFloat] = [10, 7, 8, 6, 10, 7, 5, 8, 6, 9, 6, 8]
+
+    var body: some View {
+        if isRunningInXcodePreview {
+            GeometryReader { geometry in
+                ZStack {
+                    ForEach(xPositions.indices, id: \.self) { index in
+                        Circle()
+                            .fill(Color.white.opacity(0.65))
+                            .frame(width: bubbleSizes[index], height: bubbleSizes[index])
+                            .position(
+                                x: geometry.size.width * xPositions[index],
+                                y: geometry.size.height * (0.22 + CGFloat(index % 5) * 0.08)
+                            )
+                    }
+                }
+            }
+        } else {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+
+                GeometryReader { geometry in
+                    ZStack {
+                        ForEach(xPositions.indices, id: \.self) { index in
+                            let rise = bubbleProgress(index: index, time: t)
+                            let y = geometry.size.height - rise * (geometry.size.height * 0.78) - 10
+                            let wobble = sin(t * 1.7 + Double(index) * 0.9) * 7
+
+                            Circle()
+                                .fill(Color.white.opacity(0.65))
+                                .frame(width: bubbleSizes[index], height: bubbleSizes[index])
+                                .position(
+                                    x: geometry.size.width * xPositions[index] + CGFloat(wobble),
+                                    y: y
+                                )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func bubbleProgress(index: Int, time: TimeInterval) -> CGFloat {
+        let speed = 0.08 + Double(index % 5) * 0.015
+        let phase = Double(index) * 0.11
+        let value = (time * speed + phase).truncatingRemainder(dividingBy: 1.0)
+        return CGFloat(value)
+    }
+}
+
+private var isRunningInXcodePreview: Bool {
+    ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
 }
 
 #Preview {

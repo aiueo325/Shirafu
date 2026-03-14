@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import PhotosUI
+import AVFoundation
 
 struct SessionDetailView: View {
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +16,7 @@ struct SessionDetailView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            backgroundColor
+            SessionDynamicBackground()
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -63,7 +64,7 @@ struct SessionDetailView: View {
             Spacer()
 
             Text("Now Drinking...")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(.white)
                 .minimumScaleFactor(0.7)
 
@@ -81,7 +82,7 @@ struct SessionDetailView: View {
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 12)
-        .background(backgroundColor.opacity(0.98))
+        .background(chromeColor.opacity(0.94))
     }
 
     private var recordsSection: some View {
@@ -104,14 +105,14 @@ struct SessionDetailView: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(item.amountText)
-                            .font(.system(size: 38, weight: .light, design: .rounded))
+                            .font(.system(size: 38, weight: .light))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
 
                         if let subtitle = item.subtitle {
                             Text(subtitle)
-                                .font(.system(size: 14, weight: .medium, design: .rounded))
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Color.white.opacity(0.75))
                                 .lineLimit(2)
                         }
@@ -179,7 +180,7 @@ struct SessionDetailView: View {
     private var endSessionHint: some View {
         if session.isEnded {
             Text("夜の記録は終了しています")
-                .font(.system(size: 16, weight: .medium, design: .rounded))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
@@ -195,7 +196,7 @@ struct SessionDetailView: View {
                         .frame(height: trackHeight)
 
                     Text("スライドして飲み会を終了する")
-                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.horizontal, 24)
@@ -263,7 +264,7 @@ struct SessionDetailView: View {
         .padding(.bottom, 24)
         .background(
             Rectangle()
-                .fill(backgroundColor.opacity(0.98))
+                .fill(tabBarColor.opacity(0.92))
                 .overlay(alignment: .top) {
                     Divider()
                         .overlay(Color.white.opacity(0.12))
@@ -278,7 +279,7 @@ struct SessionDetailView: View {
                     .font(.system(size: 24, weight: .medium))
 
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(title == "ホーム" ? .yellow : Color.white.opacity(0.8))
         }
@@ -301,8 +302,12 @@ struct SessionDetailView: View {
         return cards + placeholders
     }
 
-    private var backgroundColor: Color {
-        Color(red: 0.10, green: 0.18, blue: 0.35)
+    private var chromeColor: Color {
+        sessionCurrentPalette().chrome
+    }
+
+    private var tabBarColor: Color {
+        sessionCurrentPalette().tabBar
     }
 }
 
@@ -376,6 +381,12 @@ struct RecordCardEditorView: View {
     @State private var photoDataList: [Data] = []
     @State private var currentPhotoIndex = 0
     @State private var isShowingCamera = false
+    @State private var audioData: Data?
+    @State private var isRecording = false
+    @State private var isPlayingAudio = false
+    @State private var audioRecorder: AVAudioRecorder?
+    @State private var audioPlayer: AVAudioPlayer?
+    @State private var audioMessage = ""
 
     init(session: DrinkingSession, editingCard: RecordCard? = nil, onSave: ((RecordCard) -> Void)? = nil) {
         self.session = session
@@ -399,6 +410,7 @@ struct RecordCardEditorView: View {
             return []
         }())
         _currentPhotoIndex = State(initialValue: 0)
+        _audioData = State(initialValue: editingCard?.audioData)
     }
 
     var body: some View {
@@ -427,7 +439,7 @@ struct RecordCardEditorView: View {
                         Spacer()
 
                         Text("記録")
-                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                            .font(.system(size: 21, weight: .bold))
                             .foregroundStyle(.white)
 
                         Spacer()
@@ -435,7 +447,7 @@ struct RecordCardEditorView: View {
                         Button("Save") {
                             saveCard()
                         }
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(canSave ? .yellow : Color.yellow.opacity(0.45))
                         .disabled(!canSave)
                     }
@@ -457,7 +469,7 @@ struct RecordCardEditorView: View {
                                         .keyboardType(.numberPad)
 
                                     Text("円")
-                                        .font(.system(size: 22, weight: .medium, design: .rounded))
+                                        .font(.system(size: 22, weight: .medium))
                                         .foregroundStyle(.white)
                                 }
                             }
@@ -466,7 +478,7 @@ struct RecordCardEditorView: View {
 
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Add a note...(誰が支払いましたか？)")
-                                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                                    .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.55))
 
                                 TextEditor(text: $memo)
@@ -482,19 +494,19 @@ struct RecordCardEditorView: View {
 
                             VStack(alignment: .leading, spacing: 18) {
                                 Text("割り勘")
-                                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                                    .font(.system(size: 18, weight: .bold))
                                     .foregroundStyle(.white)
 
                                 Toggle(isOn: $isManualInputMode) {
                                     Text("手入力モード")
-                                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                                        .font(.system(size: 16, weight: .medium))
                                         .foregroundStyle(.white.opacity(0.9))
                                 }
                                 .tint(.yellow)
 
                                 HStack {
                                     Text("人数")
-                                        .font(.system(size: 20, weight: .medium, design: .rounded))
+                                        .font(.system(size: 20, weight: .medium))
                                         .foregroundStyle(.white)
 
                                     Spacer()
@@ -506,7 +518,7 @@ struct RecordCardEditorView: View {
                                     }
 
                                     Text("\(participantCount)")
-                                        .font(.system(size: 24, weight: .medium, design: .rounded))
+                                        .font(.system(size: 24, weight: .medium))
                                         .foregroundStyle(.white)
                                         .frame(minWidth: 32)
 
@@ -518,7 +530,7 @@ struct RecordCardEditorView: View {
                                 if isManualInputMode {
                                     HStack(spacing: 10) {
                                         Text("自分の金額")
-                                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                                            .font(.system(size: 18, weight: .medium))
                                             .foregroundStyle(.white)
 
                                         Spacer()
@@ -528,7 +540,7 @@ struct RecordCardEditorView: View {
                                             .frame(width: 140)
 
                                         Text("円")
-                                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                                            .font(.system(size: 18, weight: .medium))
                                             .foregroundStyle(.white)
                                     }
                                 }
@@ -558,6 +570,8 @@ struct RecordCardEditorView: View {
             .ignoresSafeArea()
         }
         .onDisappear {
+            stopRecording(save: false)
+            stopAudioPlayback()
             do {
                 try modelContext.save()
             } catch {
@@ -573,7 +587,7 @@ struct RecordCardEditorView: View {
     private func fieldRow<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .center, spacing: 20) {
             Text(title)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 92, alignment: .leading)
 
@@ -583,7 +597,7 @@ struct RecordCardEditorView: View {
 
     private func textInput(_ placeholder: String, text: Binding<String>) -> some View {
         TextField("", text: text, prompt: Text(placeholder).foregroundStyle(Color.white.opacity(0.42)))
-            .font(.system(size: 16, weight: .medium, design: .rounded))
+            .font(.system(size: 16, weight: .medium))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .frame(height: 42)
@@ -661,17 +675,56 @@ struct RecordCardEditorView: View {
                 .buttonStyle(.plain)
 
                 Text("\(photoDataList.count)枚")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
 
                 Spacer()
 
-                Button {} label: {
-                    Image(systemName: "play.circle")
+                Button {
+                    toggleRecording()
+                } label: {
+                    Image(systemName: isRecording ? "stop.circle.fill" : "mic.circle")
                         .font(.system(size: 34))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isRecording ? .red : .white)
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    clearAudioMemo()
+                } label: {
+                    Image(systemName: "trash.circle")
+                        .font(.system(size: 34))
+                        .foregroundStyle(hasAudioMemo ? .white : .white.opacity(0.35))
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasAudioMemo)
+
+                Button {
+                    toggleAudioPlayback()
+                } label: {
+                    Image(systemName: "play.circle")
+                        .font(.system(size: 34))
+                        .foregroundStyle(canPlayAudio ? .white : .white.opacity(0.35))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canPlayAudio)
+            }
+
+            if isRecording {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                    Text("REC 録音中")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.red)
+                }
+            }
+
+            if !audioMessage.isEmpty || audioData != nil {
+                Text(audioDisplayText)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.78))
             }
 
             if !selectedImages.isEmpty {
@@ -805,6 +858,7 @@ struct RecordCardEditorView: View {
             editingCard.memo = normalizedMemo
             editingCard.photoDataList = photoDataList
             editingCard.photoData = photoDataList.first
+            editingCard.audioData = audioData
             onSave?(editingCard)
             do {
                 try modelContext.save()
@@ -822,6 +876,7 @@ struct RecordCardEditorView: View {
             memo: normalizedMemo,
             photoData: photoDataList.first,
             photoDataList: photoDataList,
+            audioData: audioData,
             isSplitEvenly: !isManualInputMode,
             customShareAmount: isManualInputMode ? ownShare : 0
         )
@@ -835,6 +890,236 @@ struct RecordCardEditorView: View {
             print("RecordCardEditorView insert save error:", error.localizedDescription)
         }
         dismiss()
+    }
+
+    private var canPlayAudio: Bool {
+        audioData != nil && !isRecording
+    }
+
+    private var hasAudioMemo: Bool {
+        audioData != nil || isRecording
+    }
+
+    private var audioDisplayText: String {
+        if !audioMessage.isEmpty {
+            return audioMessage
+        }
+        if isPlayingAudio {
+            return "音声を再生中"
+        }
+        if audioData != nil {
+            return "音声メモあり"
+        }
+        return ""
+    }
+
+    private func toggleRecording() {
+        if isRecording {
+            stopRecording(save: true)
+            return
+        }
+        requestMicrophoneAccessAndStart()
+    }
+
+    private func requestMicrophoneAccessAndStart() {
+        if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    guard granted else {
+                        audioMessage = "マイクの許可が必要です"
+                        return
+                    }
+                    startRecording()
+                }
+            }
+        } else {
+            let audioSession = AVAudioSession.sharedInstance()
+            audioSession.requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    guard granted else {
+                        audioMessage = "マイクの許可が必要です"
+                        return
+                    }
+                    startRecording()
+                }
+            }
+        }
+    }
+
+    private func startRecording() {
+        stopAudioPlayback()
+
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try audioSession.setActive(true)
+
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("record-card-\(UUID().uuidString).m4a")
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 12_000,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+            ]
+
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.prepareToRecord()
+            recorder.record()
+
+            audioRecorder = recorder
+            isRecording = true
+            audioMessage = "録音中..."
+        } catch {
+            audioMessage = "録音を開始できませんでした"
+            print("RecordCardEditorView startRecording error:", error.localizedDescription)
+        }
+    }
+
+    private func stopRecording(save: Bool) {
+        guard let recorder = audioRecorder else { return }
+        recorder.stop()
+        audioRecorder = nil
+        isRecording = false
+
+        if save {
+            do {
+                let data = try Data(contentsOf: recorder.url)
+                audioData = data
+                audioMessage = "音声を保存しました"
+            } catch {
+                audioMessage = "音声の保存に失敗しました"
+                print("RecordCardEditorView stopRecording save error:", error.localizedDescription)
+            }
+        }
+    }
+
+    private func toggleAudioPlayback() {
+        if isPlayingAudio {
+            stopAudioPlayback()
+            return
+        }
+        startAudioPlayback()
+    }
+
+    private func startAudioPlayback() {
+        guard let audioData else { return }
+        do {
+            let player = try AVAudioPlayer(data: audioData)
+            audioPlayer = player
+            player.prepareToPlay()
+            player.play()
+            isPlayingAudio = true
+            audioMessage = "音声を再生中"
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + player.duration + 0.1) {
+                if isPlayingAudio {
+                    isPlayingAudio = false
+                    audioMessage = "音声メモあり"
+                }
+            }
+        } catch {
+            audioMessage = "再生に失敗しました"
+            print("RecordCardEditorView startAudioPlayback error:", error.localizedDescription)
+        }
+    }
+
+    private func stopAudioPlayback() {
+        audioPlayer?.stop()
+        audioPlayer = nil
+        if isPlayingAudio {
+            isPlayingAudio = false
+            audioMessage = audioData == nil ? "" : "音声メモあり"
+        }
+    }
+
+    private func clearAudioMemo() {
+        stopRecording(save: false)
+        stopAudioPlayback()
+        audioData = nil
+        audioMessage = "音声メモを削除しました"
+    }
+}
+
+private struct SessionTimePalette {
+    let top: Color
+    let bottom: Color
+    let glowA: Color
+    let glowB: Color
+    let chrome: Color
+    let tabBar: Color
+}
+
+private func sessionCurrentPalette(date: Date = .now) -> SessionTimePalette {
+    let hour = Calendar.current.component(.hour, from: date)
+
+    if hour >= 5 && hour < 7 {
+        return SessionTimePalette(
+            top: Color(red: 0.54, green: 0.68, blue: 0.95),
+            bottom: Color(red: 0.95, green: 0.73, blue: 0.52),
+            glowA: Color(red: 1.00, green: 0.84, blue: 0.67).opacity(0.42),
+            glowB: Color(red: 0.67, green: 0.82, blue: 1.00).opacity(0.38),
+            chrome: Color(red: 0.30, green: 0.40, blue: 0.62),
+            tabBar: Color(red: 0.86, green: 0.65, blue: 0.50)
+        )
+    }
+
+    if hour >= 7 && hour < 18 {
+        return SessionTimePalette(
+            top: Color(red: 0.63, green: 0.82, blue: 1.00),
+            bottom: Color(red: 0.72, green: 0.90, blue: 1.00),
+            glowA: Color.white.opacity(0.30),
+            glowB: Color(red: 0.60, green: 0.86, blue: 1.00).opacity(0.30),
+            chrome: Color(red: 0.34, green: 0.54, blue: 0.78),
+            tabBar: Color(red: 0.45, green: 0.66, blue: 0.86)
+        )
+    }
+
+    return SessionTimePalette(
+        top: Color(red: 0.08, green: 0.16, blue: 0.32),
+        bottom: Color(red: 0.03, green: 0.09, blue: 0.20),
+        glowA: Color(red: 0.27, green: 0.45, blue: 0.72).opacity(0.28),
+        glowB: Color(red: 0.50, green: 0.28, blue: 0.62).opacity(0.20),
+        chrome: Color(red: 0.10, green: 0.18, blue: 0.35),
+        tabBar: Color(red: 0.10, green: 0.18, blue: 0.35)
+    )
+}
+
+private struct SessionDynamicBackground: View {
+    var body: some View {
+        if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
+            let palette = sessionCurrentPalette()
+            LinearGradient(colors: [palette.top, palette.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            TimelineView(.animation) { context in
+                let palette = sessionCurrentPalette(date: context.date)
+                let t = context.date.timeIntervalSinceReferenceDate
+
+                ZStack {
+                    LinearGradient(
+                        colors: [palette.top, palette.bottom],
+                        startPoint: UnitPoint(x: 0.12 + 0.10 * sin(t / 20), y: 0.0),
+                        endPoint: UnitPoint(x: 0.88 + 0.10 * cos(t / 22), y: 1.0)
+                    )
+
+                    RadialGradient(
+                        colors: [palette.glowA, .clear],
+                        center: UnitPoint(x: 0.20 + 0.20 * sin(t / 14), y: 0.16 + 0.06 * cos(t / 13)),
+                        startRadius: 30,
+                        endRadius: 360
+                    )
+                    .blendMode(.screen)
+
+                    RadialGradient(
+                        colors: [palette.glowB, .clear],
+                        center: UnitPoint(x: 0.82 + 0.14 * cos(t / 17), y: 0.68 + 0.08 * sin(t / 11)),
+                        startRadius: 24,
+                        endRadius: 420
+                    )
+                    .blendMode(.screen)
+                }
+            }
+        }
     }
 }
 
