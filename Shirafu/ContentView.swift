@@ -9,6 +9,9 @@ struct ContentView: View {
 
     @State private var route: SessionRoute?
     @State private var selectedTab: RootTab = .home
+    @State private var transitioningSession: DrinkingSession?
+    @State private var isRunningStartTransition = false
+    @State private var isFloodingScreen = false
 
     private var unsettledSessions: [DrinkingSession] {
         sessions.filter { !isSessionFullySettled($0) }
@@ -19,6 +22,17 @@ struct ContentView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             currentTabView
+                .disabled(isRunningStartTransition)
+
+            if transitioningSession != nil {
+                BeerLaunchTransitionOverlay(
+                    isFloodingScreen: isFloodingScreen
+                )
+                .ignoresSafeArea()
+                .transition(.opacity)
+                .zIndex(10)
+            }
+
             RootTabBar(selectedTab: $selectedTab)
         }
         .fullScreenCover(item: $route) { route in
@@ -33,12 +47,16 @@ struct ContentView: View {
             HomeTabView(
                 sessions: unsettledSessions,
                 openSession: openFromHome,
-                createSession: createSession
+                createSession: createSession,
+                deleteSession: deleteSession,
+                isTransitioning: isRunningStartTransition,
+                isFloodingScreen: isFloodingScreen
             )
         case .unsettled:
             UnsettledTabView(
                 sessions: unsettledSessions,
-                openSession: openFromHome
+                openSession: openFromHome,
+                deleteSession: deleteSession
             )
         }
     }
@@ -104,7 +122,30 @@ struct ContentView: View {
         } catch {
             print("ContentView createSession save error:", error.localizedDescription)
         }
-        route = SessionRoute(session: newSession, screen: .nowDrinking)
+
+        transitioningSession = newSession
+        isRunningStartTransition = true
+        isFloodingScreen = false
+
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) {
+            selectedTab = .home
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            withAnimation(.easeInOut(duration: 0.62)) {
+                isFloodingScreen = true
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.72) {
+            route = SessionRoute(session: newSession, screen: .nowDrinking)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            transitioningSession = nil
+            isRunningStartTransition = false
+            isFloodingScreen = false
+        }
     }
 
     private func openFromHome(_ session: DrinkingSession) {
@@ -117,6 +158,19 @@ struct ContentView: View {
 
     private func openMorningDashboard(_ session: DrinkingSession) {
         route = SessionRoute(session: session, screen: .morningDashboard)
+    }
+
+    private func deleteSession(_ session: DrinkingSession) {
+        if route?.session.persistentModelID == session.persistentModelID {
+            route = nil
+        }
+
+        modelContext.delete(session)
+        do {
+            try modelContext.save()
+        } catch {
+            print("ContentView deleteSession save error:", error.localizedDescription)
+        }
     }
 
     private func isSessionFullySettled(_ session: DrinkingSession) -> Bool {
@@ -151,6 +205,9 @@ private struct HomeTabView: View {
     let sessions: [DrinkingSession]
     let openSession: (DrinkingSession) -> Void
     let createSession: () -> Void
+    let deleteSession: (DrinkingSession) -> Void
+    let isTransitioning: Bool
+    let isFloodingScreen: Bool
 
     var body: some View {
         NavigationStack {
@@ -185,8 +242,13 @@ private struct HomeTabView: View {
                         )
                     )
                     .frame(height: 250)
+                    .opacity(isFloodingScreen ? 0.0 : 1.0)
+                    .blur(radius: isFloodingScreen ? 14 : 0)
+                    .scaleEffect(isFloodingScreen ? 1.03 : 1.0)
 
                 BeerFoamOverlay()
+                    .opacity(isFloodingScreen ? 0.0 : 1.0)
+                    .blur(radius: isFloodingScreen ? 10 : 0)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(homeGreetingText)
@@ -198,6 +260,8 @@ private struct HomeTabView: View {
                         .foregroundStyle(.white)
                 }
                 .padding(28)
+                .opacity(isFloodingScreen ? 0.0 : 1.0)
+                .blur(radius: isFloodingScreen ? 12 : 0)
             }
         }
         .buttonStyle(.plain)
@@ -218,6 +282,8 @@ private struct HomeTabView: View {
                 ForEach(sessions) { session in
                     SessionSummaryCard(session: session) {
                         openSession(session)
+                    } onDelete: {
+                        deleteSession(session)
                     }
                 }
             }
@@ -228,6 +294,7 @@ private struct HomeTabView: View {
 private struct UnsettledTabView: View {
     let sessions: [DrinkingSession]
     let openSession: (DrinkingSession) -> Void
+    let deleteSession: (DrinkingSession) -> Void
 
     var body: some View {
         NavigationStack {
@@ -248,6 +315,8 @@ private struct UnsettledTabView: View {
                             ForEach(sessions) { session in
                                 MorningListCard(session: session) {
                                     openSession(session)
+                                } onDelete: {
+                                    deleteSession(session)
                                 }
                             }
                         }
@@ -284,6 +353,7 @@ private struct UnsettledTabView: View {
 private struct MorningListCard: View {
     let session: DrinkingSession
     let action: () -> Void
+    let onDelete: () -> Void
 
     private var previewTitles: String {
         let pending = session.cards.filter { !$0.isMorningReviewed }
@@ -295,57 +365,69 @@ private struct MorningListCard: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(session.startedAt.formatted(.dateTime.month().day().weekday(.abbreviated)))
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.black)
+        ZStack(alignment: .topTrailing) {
+            Button(action: action) {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(session.startedAt.formatted(.dateTime.month().day().weekday(.abbreviated)))
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(.black)
 
-                    if previewTitles.isEmpty {
-                        HStack(spacing: 14) {
-                            ProgressView(value: sessionProgressValue(session))
-                                .tint(.yellow)
-                                .frame(width: 140)
+                        if previewTitles.isEmpty {
+                            HStack(spacing: 14) {
+                                ProgressView(value: sessionProgressValue(session))
+                                    .tint(.yellow)
+                                    .frame(width: 140)
 
-                            Image(systemName: "play.circle")
-                                .font(.system(size: 28))
-                                .foregroundStyle(.black)
-                        }
-                    } else {
-                        Text(previewTitles)
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color.black.opacity(0.25))
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer()
-
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.55))
-                    .frame(width: 96, height: 96)
-                    .overlay {
-                        if let image = session.cards.compactMap({ $0.photoData }).compactMap({ UIImage(data: $0) }).first {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 96, height: 96)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Image(systemName: "play.circle")
+                                    .font(.system(size: 28))
+                                    .foregroundStyle(.black)
+                            }
                         } else {
-                            Image(systemName: "photo")
-                                .font(.system(size: 26))
-                                .foregroundStyle(.black.opacity(0.8))
+                            Text(previewTitles)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(Color.black.opacity(0.25))
+                                .lineLimit(1)
                         }
                     }
+
+                    Spacer()
+
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.55))
+                        .frame(width: 96, height: 96)
+                        .overlay {
+                            if let image = session.cards.compactMap({ $0.photoData }).compactMap({ UIImage(data: $0) }).first {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 96, height: 96)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            } else {
+                                Image(systemName: "photo")
+                                    .font(.system(size: 26))
+                                    .foregroundStyle(.black.opacity(0.8))
+                            }
+                        }
+                }
+                .padding(20)
+                .background(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.white.opacity(0.68))
+                )
             }
-            .padding(20)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color.white.opacity(0.68))
-            )
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("削除", role: .destructive, action: onDelete)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 24))
+                    .foregroundStyle(.black.opacity(0.82))
+                    .padding(12)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -394,50 +476,63 @@ private struct RootTabBar: View {
 private struct SessionSummaryCard: View {
     let session: DrinkingSession
     let action: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(session.startedAt.formatted(.dateTime.month().day().weekday(.abbreviated)))
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(.white)
+        ZStack(alignment: .topTrailing) {
+            Button(action: action) {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(session.startedAt.formatted(.dateTime.month().day().weekday(.abbreviated)))
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(.white)
 
-                    ProgressView(value: sessionProgressValue(session))
-                        .tint(.yellow)
-                        .background(Color.white.opacity(0.25))
+                        ProgressView(value: sessionProgressValue(session))
+                            .tint(.yellow)
+                            .background(Color.white.opacity(0.25))
 
-                    Text(sessionStatusText(session))
-                        .font(.footnote)
-                        .foregroundStyle(Color.white.opacity(0.8))
-                }
-
-                Spacer()
-
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white.opacity(0.35))
-                    .frame(width: 86, height: 86)
-                    .overlay {
-                        if let image = session.cards.compactMap({ $0.photoData }).compactMap({ UIImage(data: $0) }).first {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 86, height: 86)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        } else {
-                            Image(systemName: "photo")
-                                .font(.title2)
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
+                        Text(sessionStatusText(session))
+                            .font(.footnote)
+                            .foregroundStyle(Color.white.opacity(0.8))
                     }
+
+                    Spacer()
+
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white.opacity(0.35))
+                        .frame(width: 86, height: 86)
+                        .overlay {
+                            if let image = session.cards.compactMap({ $0.photoData }).compactMap({ UIImage(data: $0) }).first {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 86, height: 86)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            } else {
+                                Image(systemName: "photo")
+                                    .font(.title2)
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }
+                        }
+                }
+                .padding(20)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(Color.white.opacity(0.22))
+                )
             }
-            .padding(20)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color.white.opacity(0.22))
-            )
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("削除", role: .destructive, action: onDelete)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 24))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(12)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -648,6 +743,89 @@ private struct BeerFoamOverlay: View {
         let phase = Double(index) * 0.11
         let value = (time * speed + phase).truncatingRemainder(dividingBy: 1.0)
         return CGFloat(value)
+    }
+}
+
+private struct BeerLaunchTransitionOverlay: View {
+    let isFloodingScreen: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(isFloodingScreen ? 0.12 : 0.0)
+
+            BeerLiquidFillShape(fillLevel: isFloodingScreen ? 1.08 : 0.0, waveOffset: isFloodingScreen ? 0.95 : 0.18)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1.00, green: 0.77, blue: 0.18),
+                            Color(red: 0.93, green: 0.57, blue: 0.08)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .ignoresSafeArea()
+
+            BeerTransitionBubbleField(isFloodingScreen: isFloodingScreen)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+private struct BeerTransitionBubbleField: View {
+    let isFloodingScreen: Bool
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            GeometryReader { proxy in
+                ZStack {
+                    ForEach(0..<18, id: \.self) { index in
+                        let progress = ((t * 0.12) + Double(index) * 0.07).truncatingRemainder(dividingBy: 1.0)
+                        let baseY = proxy.size.height - CGFloat(progress) * proxy.size.height * (isFloodingScreen ? 1.0 : 0.45)
+                        let x = proxy.size.width * [0.10, 0.18, 0.26, 0.34, 0.43, 0.51, 0.60, 0.68, 0.76, 0.84][index % 10]
+                        Circle()
+                            .fill(Color.white.opacity(isFloodingScreen ? 0.35 : 0.18))
+                            .frame(width: CGFloat(6 + (index % 5) * 3), height: CGFloat(6 + (index % 5) * 3))
+                            .position(x: x + CGFloat(sin(t * 1.2 + Double(index)) * 10), y: baseY)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct BeerLiquidFillShape: Shape {
+    var fillLevel: CGFloat
+    var waveOffset: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(fillLevel, waveOffset) }
+        set {
+            fillLevel = newValue.first
+            waveOffset = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let clampedFill = max(0, min(fillLevel, 1.15))
+        let liquidTop = rect.maxY - rect.height * clampedFill
+        let amplitude = rect.height * 0.024
+
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: liquidTop))
+
+        for step in stride(from: 0.0, through: rect.width, by: 8.0) {
+            let x = rect.minX + step
+            let relative = step / rect.width
+            let y = liquidTop + sin((relative * .pi * 2.0) + (.pi * 2.0 * waveOffset)) * amplitude
+            path.addLine(to: CGPoint(x: x, y: y))
+        }
+
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 

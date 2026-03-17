@@ -13,10 +13,25 @@ struct SessionDetailView: View {
     @State private var isShowingAddCardSheet = false
     @State private var selectedCard: RecordCard?
     @State private var endSlideOffset: CGFloat = 0
+    @State private var endDragProgress: CGFloat = 0
+    @State private var isCompletingSessionTransition = false
+    @State private var nightFadeOpacity: Double = 0
 
     var body: some View {
         ZStack(alignment: .bottom) {
             SessionDynamicBackground()
+                .saturation(1.0 - endDragProgress * 0.7)
+                .opacity(1.0 - endDragProgress * 0.18)
+                .ignoresSafeArea()
+
+            MorningArrivalOverlay(progress: endDragProgress)
+                .ignoresSafeArea()
+
+            BeerRetreatBubbleOverlay(progress: endDragProgress)
+                .ignoresSafeArea()
+
+            Color(red: 0.10, green: 0.09, blue: 0.08)
+                .opacity(nightFadeOpacity)
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -215,21 +230,19 @@ struct SessionDetailView: View {
                             DragGesture()
                                 .onChanged { value in
                                     endSlideOffset = min(max(value.translation.width, 0), maxOffset)
+                                    endDragProgress = min(max(endSlideOffset / maxOffset, 0), 1)
                                 }
                                 .onEnded { _ in
                                     if endSlideOffset > maxOffset * 0.85 {
                                         withAnimation(.easeOut(duration: 0.15)) {
                                             endSlideOffset = maxOffset
+                                            endDragProgress = 1
                                         }
-                                        session.isEnded = true
-                                        do {
-                                            try modelContext.save()
-                                        } catch {
-                                            print("SessionDetailView endSession save error:", error.localizedDescription)
-                                        }
+                                        completeSessionEnding()
                                     } else {
                                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                             endSlideOffset = 0
+                                            endDragProgress = 0
                                         }
                                     }
                                 }
@@ -309,6 +322,34 @@ struct SessionDetailView: View {
     private var tabBarColor: Color {
         sessionCurrentPalette().tabBar
     }
+
+    private func completeSessionEnding() {
+        guard !isCompletingSessionTransition else { return }
+        isCompletingSessionTransition = true
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            withAnimation(.easeInOut(duration: 0.42)) {
+                nightFadeOpacity = 1
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            session.isEnded = true
+            do {
+                try modelContext.save()
+            } catch {
+                print("SessionDetailView endSession save error:", error.localizedDescription)
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if let onSelectUnsettled {
+                onSelectUnsettled()
+            } else {
+                dismiss()
+            }
+        }
+    }
 }
 
 private struct DisplayCard: Identifiable {
@@ -381,12 +422,16 @@ struct RecordCardEditorView: View {
     @State private var photoDataList: [Data] = []
     @State private var currentPhotoIndex = 0
     @State private var isShowingCamera = false
+    @State private var cameraAlertMessage = ""
+    @State private var isShowingCameraAlert = false
     @State private var audioData: Data?
     @State private var isRecording = false
     @State private var isPlayingAudio = false
     @State private var audioRecorder: AVAudioRecorder?
     @State private var audioPlayer: AVAudioPlayer?
     @State private var audioMessage = ""
+    @State private var audioMeterLevel: CGFloat = 0
+    @State private var audioMeterTimer: Timer?
 
     init(session: DrinkingSession, editingCard: RecordCard? = nil, onSave: ((RecordCard) -> Void)? = nil) {
         self.session = session
@@ -569,9 +614,15 @@ struct RecordCardEditorView: View {
             }
             .ignoresSafeArea()
         }
+        .alert("カメラを開けません", isPresented: $isShowingCameraAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cameraAlertMessage)
+        }
         .onDisappear {
             stopRecording(save: false)
             stopAudioPlayback()
+            stopAudioMetering()
             do {
                 try modelContext.save()
             } catch {
@@ -639,7 +690,7 @@ struct RecordCardEditorView: View {
                     }
 
                     Button {
-                        isShowingCamera = true
+                        openCamera()
                     } label: {
                         ZStack {
                             Circle()
@@ -711,13 +762,18 @@ struct RecordCardEditorView: View {
             }
 
             if isRecording {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 8, height: 8)
-                    Text("REC 録音中")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                        Text("REC 録音中")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.red)
+                    }
+
+                    RecordingWaveformView(level: audioMeterLevel)
+                        .frame(height: 34)
                 }
             }
 
@@ -951,7 +1007,7 @@ struct RecordCardEditorView: View {
 
         let audioSession = AVAudioSession.sharedInstance()
         do {
-            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try audioSession.setActive(true)
 
             let url = FileManager.default.temporaryDirectory
@@ -964,12 +1020,14 @@ struct RecordCardEditorView: View {
             ]
 
             let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.isMeteringEnabled = true
             recorder.prepareToRecord()
             recorder.record()
 
             audioRecorder = recorder
             isRecording = true
             audioMessage = "録音中..."
+            startAudioMetering()
         } catch {
             audioMessage = "録音を開始できませんでした"
             print("RecordCardEditorView startRecording error:", error.localizedDescription)
@@ -981,6 +1039,7 @@ struct RecordCardEditorView: View {
         recorder.stop()
         audioRecorder = nil
         isRecording = false
+        stopAudioMetering()
 
         if save {
             do {
@@ -1036,8 +1095,111 @@ struct RecordCardEditorView: View {
     private func clearAudioMemo() {
         stopRecording(save: false)
         stopAudioPlayback()
+        stopAudioMetering()
         audioData = nil
         audioMessage = "音声メモを削除しました"
+    }
+
+    private func startAudioMetering() {
+        stopAudioMetering()
+        audioMeterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
+            guard let recorder = audioRecorder, recorder.isRecording else {
+                stopAudioMetering()
+                return
+            }
+
+            recorder.updateMeters()
+            let averagePower = recorder.averagePower(forChannel: 0)
+            let normalized = max(0, min((averagePower + 50) / 50, 1))
+            audioMeterLevel = CGFloat(normalized)
+        }
+    }
+
+    private func stopAudioMetering() {
+        audioMeterTimer?.invalidate()
+        audioMeterTimer = nil
+        audioMeterLevel = 0
+    }
+
+    private func openCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            cameraAlertMessage = "この端末ではカメラを利用できません。"
+            isShowingCameraAlert = true
+            return
+        }
+
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
+        case .authorized:
+            isShowingCamera = true
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        isShowingCamera = true
+                    } else {
+                        cameraAlertMessage = "カメラの許可が必要です。設定アプリでカメラを許可してください。"
+                        isShowingCameraAlert = true
+                    }
+                }
+            }
+        case .denied, .restricted:
+            cameraAlertMessage = "カメラの許可がありません。設定アプリでカメラを許可してください。"
+            isShowingCameraAlert = true
+        @unknown default:
+            cameraAlertMessage = "カメラを起動できませんでした。"
+            isShowingCameraAlert = true
+        }
+    }
+}
+
+private struct RecordingWaveformView: View {
+    let level: CGFloat
+    private let barCount = 20
+    private let barGradient = LinearGradient(
+        colors: [
+            Color(red: 1.00, green: 0.88, blue: 0.28).opacity(0.92),
+            Color(red: 1.00, green: 0.74, blue: 0.02).opacity(0.98)
+        ],
+        startPoint: .bottom,
+        endPoint: .top
+    )
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+
+            HStack(alignment: .center, spacing: 4) {
+                ForEach(0..<barCount, id: \.self) { index in
+                    waveformBar(index: index, time: t)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.black.opacity(0.22))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+            )
+        }
+    }
+
+    private func waveformBar(index: Int, time: TimeInterval) -> some View {
+        let height = barHeight(for: index, time: time)
+
+        return Capsule()
+            .fill(barGradient)
+            .frame(width: 5, height: height)
+    }
+
+    private func barHeight(for index: Int, time: TimeInterval) -> CGFloat {
+        let pulse = (sin((time * 5.6) + Double(index) * 0.65) + 1) / 2
+        let mixed = max(0.18, min(1.0, Double(level) * 0.72 + pulse * 0.42))
+        return CGFloat(8 + mixed * 24)
     }
 }
 
@@ -1117,6 +1279,45 @@ private struct SessionDynamicBackground: View {
                         endRadius: 420
                     )
                     .blendMode(.screen)
+                }
+            }
+        }
+    }
+}
+
+private struct MorningArrivalOverlay: View {
+    let progress: CGFloat
+
+    var body: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0.67, green: 0.76, blue: 0.98),
+                Color(red: 0.97, green: 0.79, blue: 0.58)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .opacity(Double(progress) * 0.68)
+    }
+}
+
+private struct BeerRetreatBubbleOverlay: View {
+    let progress: CGFloat
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            GeometryReader { proxy in
+                ZStack {
+                    ForEach(0..<16, id: \.self) { index in
+                        let cycle = ((t * 0.10) + Double(index) * 0.09).truncatingRemainder(dividingBy: 1.0)
+                        let xBase = proxy.size.width * [0.10, 0.16, 0.24, 0.33, 0.42, 0.52, 0.61, 0.70, 0.79, 0.88][index % 10]
+                        let y = proxy.size.height - CGFloat(cycle) * proxy.size.height * 0.9
+                        Circle()
+                            .fill(Color.white.opacity((1.0 - Double(progress)) * 0.35))
+                            .frame(width: CGFloat(7 + (index % 4) * 4), height: CGFloat(7 + (index % 4) * 4))
+                            .position(x: xBase + CGFloat(cos(t * 1.3 + Double(index)) * 10), y: y)
+                    }
                 }
             }
         }

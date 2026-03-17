@@ -11,6 +11,7 @@ struct MorningDashboardView: View {
     let onStartOrganizing: () -> Void
     @State private var selectedCard: RecordCard?
     @State private var menuCard: RecordCard?
+    @State private var showSettlementCelebration = false
 
     private var reviewedCards: [RecordCard] {
         session.cards.filter(\.isMorningReviewed)
@@ -48,6 +49,13 @@ struct MorningDashboardView: View {
         ZStack(alignment: .bottom) {
             morningBackground
                 .ignoresSafeArea()
+
+            if showSettlementCelebration {
+                SettlementCelebrationOverlay()
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
 
             VStack(spacing: 0) {
                 header(title: "\(sessionDateText(session))のダッシュボード", onBack: onBack)
@@ -129,12 +137,16 @@ struct MorningDashboardView: View {
                 print("MorningDashboardView save error:", error.localizedDescription)
             }
         }
+        .onAppear {
+            syncSettlementCompletedState(triggerCelebration: false)
+        }
         .sheet(item: $selectedCard) { card in
             RecordCardEditorView(
                 session: card.session ?? session,
                 editingCard: card,
                 onSave: { updatedCard in
                     recalculateSettlement(for: updatedCard)
+                    syncSettlementCompletedState(triggerCelebration: false)
                 }
             )
         }
@@ -162,6 +174,7 @@ struct MorningDashboardView: View {
                     } catch {
                         print("MorningDashboardView delete save error:", error.localizedDescription)
                     }
+                    syncSettlementCompletedState(triggerCelebration: false)
                     menuCard = nil
                 }
                 Button("キャンセル", role: .cancel) {
@@ -217,6 +230,7 @@ struct MorningDashboardView: View {
                         } catch {
                             print("MorningDashboardView settle button save error:", error.localizedDescription)
                         }
+                        syncSettlementCompletedState()
                     },
                     onTap: { selectedCard = card },
                     onMenuTap: { menuCard = card }
@@ -231,6 +245,7 @@ struct MorningDashboardView: View {
                             } catch {
                                 print("MorningDashboardView settled leading save error:", error.localizedDescription)
                             }
+                            syncSettlementCompletedState()
                         } label: {
                             Label("精算済み", systemImage: "checkmark.circle.fill")
                         }
@@ -246,6 +261,7 @@ struct MorningDashboardView: View {
                             } catch {
                                 print("MorningDashboardView unsettled save error:", error.localizedDescription)
                             }
+                            syncSettlementCompletedState(triggerCelebration: false)
                         } label: {
                             Label("未精算へ戻す", systemImage: "arrow.uturn.left.circle")
                         }
@@ -258,6 +274,7 @@ struct MorningDashboardView: View {
                             } catch {
                                 print("MorningDashboardView settled save error:", error.localizedDescription)
                             }
+                            syncSettlementCompletedState()
                         } label: {
                             Label("精算済み", systemImage: "checkmark.circle.fill")
                         }
@@ -285,6 +302,30 @@ struct MorningDashboardView: View {
             try card.modelContext?.save()
         } catch {
             print("MorningDashboardView recalculate save error:", error.localizedDescription)
+        }
+    }
+
+    private func syncSettlementCompletedState(triggerCelebration: Bool = true) {
+        let wasCompleted = session.isSettlementCompleted
+        let isCompleted = !session.cards.isEmpty && session.cards.allSatisfy { $0.isMorningReviewed && $0.isSettled }
+        session.isSettlementCompleted = isCompleted
+
+        do {
+            try session.modelContext?.save()
+        } catch {
+            print("MorningDashboardView completion sync save error:", error.localizedDescription)
+        }
+
+        guard triggerCelebration, !wasCompleted, isCompleted else { return }
+
+        withAnimation(.easeOut(duration: 0.18)) {
+            showSettlementCelebration = true
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                showSettlementCelebration = false
+            }
         }
     }
 }
@@ -738,6 +779,62 @@ private struct ReviewedSettlementCard: View {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(Color.white.opacity(0.7))
             )
+        }
+    }
+}
+
+private struct SettlementCelebrationOverlay: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+
+            ZStack {
+                Color.white.opacity(0.08)
+
+                ConfettiExplosionField(time: t)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ConfettiExplosionField: View {
+    let time: TimeInterval
+
+    private let colors: [Color] = [
+        Color(red: 1.00, green: 0.81, blue: 0.08),
+        Color(red: 1.00, green: 0.37, blue: 0.22),
+        Color(red: 1.00, green: 0.96, blue: 0.90),
+        Color(red: 0.97, green: 0.68, blue: 0.16),
+        Color(red: 0.69, green: 0.86, blue: 1.00)
+    ]
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                ForEach(0..<56, id: \.self) { index in
+                    let burstProgress = ((time * 0.58) + Double(index) * 0.017).truncatingRemainder(dividingBy: 1.0)
+                    let originX = proxy.size.width * 0.5 + CGFloat(sin(Double(index) * 1.7) * 80)
+                    let originY = proxy.size.height * 0.28 + CGFloat(cos(Double(index) * 1.3) * 36)
+                    let angle = Double(index) * 0.42
+                    let radius = CGFloat(burstProgress) * (min(proxy.size.width, proxy.size.height) * 0.68)
+                    let driftX = cos(angle) * radius
+                    let driftY = sin(angle) * radius * 1.22
+                    let fall = CGFloat(burstProgress * burstProgress) * 180
+                    let spin = burstProgress * 720 + Double(index * 9)
+
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .fill(colors[index % colors.count])
+                        .frame(width: CGFloat(7 + (index % 4) * 2), height: CGFloat(12 + (index % 3) * 3))
+                        .rotationEffect(.degrees(spin))
+                        .shadow(color: colors[index % colors.count].opacity(0.22), radius: 4, x: 0, y: 2)
+                        .position(
+                            x: originX + driftX,
+                            y: originY + driftY + fall
+                        )
+                        .opacity(1.0 - burstProgress * 0.9)
+                }
+            }
         }
     }
 }
