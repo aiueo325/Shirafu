@@ -171,6 +171,7 @@ struct MorningDashboardView: View {
                     modelContext.delete(card)
                     do {
                         try modelContext.save()
+                        AppNotificationManager.shared.refreshNotifications(using: modelContext)
                     } catch {
                         print("MorningDashboardView delete save error:", error.localizedDescription)
                     }
@@ -227,6 +228,7 @@ struct MorningDashboardView: View {
                         card.isSettled = true
                         do {
                             try modelContext.save()
+                            AppNotificationManager.shared.refreshNotifications(using: modelContext)
                         } catch {
                             print("MorningDashboardView settle button save error:", error.localizedDescription)
                         }
@@ -242,6 +244,7 @@ struct MorningDashboardView: View {
                             card.isSettled = true
                             do {
                                 try modelContext.save()
+                                AppNotificationManager.shared.refreshNotifications(using: modelContext)
                             } catch {
                                 print("MorningDashboardView settled leading save error:", error.localizedDescription)
                             }
@@ -258,6 +261,7 @@ struct MorningDashboardView: View {
                             card.isSettled = false
                             do {
                                 try modelContext.save()
+                                AppNotificationManager.shared.refreshNotifications(using: modelContext)
                             } catch {
                                 print("MorningDashboardView unsettled save error:", error.localizedDescription)
                             }
@@ -271,6 +275,7 @@ struct MorningDashboardView: View {
                             card.isSettled = true
                             do {
                                 try modelContext.save()
+                                AppNotificationManager.shared.refreshNotifications(using: modelContext)
                             } catch {
                                 print("MorningDashboardView settled save error:", error.localizedDescription)
                             }
@@ -309,9 +314,14 @@ struct MorningDashboardView: View {
         let wasCompleted = session.isSettlementCompleted
         let isCompleted = !session.cards.isEmpty && session.cards.allSatisfy { $0.isMorningReviewed && $0.isSettled }
         session.isSettlementCompleted = isCompleted
+        let allReviewed = !session.cards.isEmpty && session.cards.allSatisfy(\.isMorningReviewed)
+        session.organizedCompletedAt = allReviewed ? (session.organizedCompletedAt ?? .now) : nil
 
         do {
             try session.modelContext?.save()
+            if let modelContext = session.modelContext {
+                AppNotificationManager.shared.refreshNotifications(using: modelContext)
+            }
         } catch {
             print("MorningDashboardView completion sync save error:", error.localizedDescription)
         }
@@ -678,8 +688,13 @@ struct MorningOrganizeView: View {
         card.settlementAmount = direction == .collect ? max(amount - ownShare, 0) : ownShare
         card.counterpartyName = extractedCounterpartyName(from: normalizedMemo, fallback: normalizedTitle)
 
+        if session.cards.allSatisfy({ $0.isMorningReviewed || $0.persistentModelID == card.persistentModelID }) {
+            session.organizedCompletedAt = .now
+        }
+
         do {
             try modelContext.save()
+            AppNotificationManager.shared.refreshNotifications(using: modelContext)
         } catch {
             print("MorningOrganizeView finalize save error:", error.localizedDescription)
         }

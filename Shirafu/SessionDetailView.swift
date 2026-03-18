@@ -337,6 +337,7 @@ struct SessionDetailView: View {
             session.isEnded = true
             do {
                 try modelContext.save()
+                AppNotificationManager.shared.refreshNotifications(using: modelContext)
             } catch {
                 print("SessionDetailView endSession save error:", error.localizedDescription)
             }
@@ -904,6 +905,7 @@ struct RecordCardEditorView: View {
         let normalizedMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
         let amount = max(Int(amountText) ?? 0, 0)
         let ownShare = isManualInputMode ? min(max(Int(customShareText) ?? 0, 0), amount) : max(amount / max(participantCount, 1), 0)
+        session.lastRecordAt = .now
 
         if let editingCard {
             editingCard.title = normalizedTitle
@@ -918,6 +920,7 @@ struct RecordCardEditorView: View {
             onSave?(editingCard)
             do {
                 try modelContext.save()
+                AppNotificationManager.shared.refreshNotifications(using: modelContext)
             } catch {
                 print("RecordCardEditorView update save error:", error.localizedDescription)
             }
@@ -942,6 +945,7 @@ struct RecordCardEditorView: View {
         onSave?(card)
         do {
             try modelContext.save()
+            AppNotificationManager.shared.refreshNotifications(using: modelContext)
         } catch {
             print("RecordCardEditorView insert save error:", error.localizedDescription)
         }

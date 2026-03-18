@@ -28,6 +28,10 @@ struct ShirafuApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .task {
+                    AppNotificationManager.shared.requestAuthorization()
+                    AppNotificationManager.shared.refreshNotifications(using: container.mainContext)
+                }
         }
         .modelContainer(container)
     }

@@ -119,6 +119,7 @@ struct ContentView: View {
         modelContext.insert(newSession)
         do {
             try modelContext.save()
+            AppNotificationManager.shared.refreshNotifications(using: modelContext)
         } catch {
             print("ContentView createSession save error:", error.localizedDescription)
         }
@@ -168,6 +169,7 @@ struct ContentView: View {
         modelContext.delete(session)
         do {
             try modelContext.save()
+            AppNotificationManager.shared.refreshNotifications(using: modelContext)
         } catch {
             print("ContentView deleteSession save error:", error.localizedDescription)
         }
